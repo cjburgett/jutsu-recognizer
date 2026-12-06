@@ -1,0 +1,39 @@
+# Camera parameters for v4l2_camera_node (S0-3).
+#
+# Why a YAML file at all?
+#   Common ROS 2 practice: keep node settings out of code/launch defaults so you can
+#   change device, resolution, and QoS without recompiling. Launch files load this
+#   with parameters=[...] / --params-file. Same idea as "config as data."
+#
+# How to test before a launch file exists:
+#   ros2 run v4l2_camera v4l2_camera_node --ros-args --params-file \
+#     $(ros2 pkg prefix jutsu_bringup)/share/jutsu_bringup/config/camera.yaml
+#   (or pass the absolute path to this file while iterating)
+
+v4l2_camera:
+  ros__parameters:
+    # Which V4L2 device node to open (from: v4l2-ctl --list-devices)
+    video_device: "/dev/video0"
+
+    # [width, height] requested from the camera
+    # Hardware can do MJPG 1280x720 @ 30 fps, but v4l2_camera's supported
+    # pixel_format values are typically YUYV / UYVY / GREY (not MJPG).
+    # On this webcam, YUYV 1280x720 is only 10 fps; YUYV 640x480 is 30 fps.
+    # Story fallback: use 640x480 so /image_raw can hit ~30 Hz.
+    image_size: [640, 480]
+
+    # FOURCC requested from the driver (must be supported by v4l2_camera + camera)
+    pixel_format: "YUYV"
+
+    # Encoding of the published sensor_msgs/Image on /image_raw.
+    # yuv422_yuy2 = no CPU convert (matches YUYV). rgb8 is nicer for CV but was
+    # capping us ~19 Hz; skip convert here so /image_raw can hit ~30 Hz.
+    # Vision nodes can convert later with cv_bridge when needed.
+    output_encoding: "yuv422_yuy2"
+
+    # Sensor streams should not block the pipeline if a subscriber is slow:
+    # drop old frames instead of queueing them (design doc: best effort, depth 1).
+    # These overrides are read at startup only.
+    qos_overrides./image_raw.publisher.reliability: best_effort
+    qos_overrides./image_raw.publisher.history: keep_last
+    qos_overrides./image_raw.publisher.depth: 1

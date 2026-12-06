@@ -1,4 +1,3 @@
-this is not a valid CMake command - hoping the ci build fails
 cmake_minimum_required(VERSION 3.8)
 project(jutsu_bringup)
 

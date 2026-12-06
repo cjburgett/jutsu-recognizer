@@ -1,0 +1,5 @@
+# List currently taught signs and how many examples each has.
+# (empty request)
+---
+string[] names   # taught sign labels
+int32[] counts   # example counts aligned with names

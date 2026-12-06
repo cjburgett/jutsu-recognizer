@@ -1,0 +1,7 @@
+# Teach a new (or existing) sign by capturing frames into the prototype bank.
+string name          # sign label to teach, e.g. "tiger"
+int32 num_frames     # how many frames to capture for this teach call
+---
+bool success         # true if examples were added
+int32 total_examples # total stored examples for this label after the call
+string message       # human-readable status / error detail

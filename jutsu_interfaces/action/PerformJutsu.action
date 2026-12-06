@@ -1,0 +1,8 @@
+# PerformJutsu.action
+string name     # "fireball", "shadow_clone", "chidori"
+---
+bool success
+string message
+---
+string phase    # e.g. "spin", "charge", "return"
+float32 progress    # 0.0 to 1.0

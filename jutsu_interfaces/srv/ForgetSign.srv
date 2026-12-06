@@ -1,0 +1,5 @@
+# Remove a taught sign (and its examples) from the prototype bank.
+string name     # sign label to forget
+---
+bool success    # true if the label was removed (or already absent, if you choose that policy)
+string message  # human-readable status / error detail

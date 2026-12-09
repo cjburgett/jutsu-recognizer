@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'record_session = jutsu_eval.record_session:main',
         ],
     },
 )

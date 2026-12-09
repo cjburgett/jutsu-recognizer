@@ -1,33 +1,64 @@
-"""Outline for the recording node. Replace the hello-world body below; do not grow it.
+"""Timed sign-recording coach + automatic label writer for dataset capture.
 
-Constants (module level, not inside the class):
-- SIGNS: the six starter signs, in a fixed order, so every session matches.
-  tiger, ram, snake, boar, horse, bird
-  A tuple is enough. Nothing in this node changes the list.
-- Durations: countdown 3 s, hold 5 s, rest 2 s, random motion 30 s, empty frame 10 s.
-- REPS = 3. Each sign is countdown + hold + rest, repeated REPS times.
-- TOPIC = '/session_prompt'. The bag command records this name.
+Why this exists
+---------------
+We need labeled webcam frames for training/eval *before* any ML code exists.
+Hand-labeling every frame is slow and error-prone. Instead we run a fixed
+script (countdown → hold → rest × signs, then random motion and empty frame)
+and record *time windows* on the ROS clock. A separate bag process records
+the camera. Later we join: if a frame's stamp falls inside a CSV interval,
+that frame gets that label.
 
-Phases: build one list in __init__, in script order.
-- For each sign, REPS times: a countdown phase, a hold phase, a rest phase.
-- After all signs: one random-motion phase labeled none, then one empty-frame phase labeled none.
-- Each phase needs a kind, a label, and a duration. Countdown and rest are prompts only.
-  Hold, random, and empty are the rows that go into labels.csv.
+What this node does *not* do
+----------------------------
+It never opens the camera or writes images. Images come from v4l2_camera (or
+similar) into a bag. This node only publishes human-facing prompts and writes
+labels.csv next to the session directory under ~/jutsu_data/<session>/.
 
-RecordSession(Node):
-- __init__: create the publisher, build the phase list, remember index 0 and the ROS time
-  the current phase started, open labels.csv under the session directory
-  (~/jutsu_data/session1 by default; make the directory a parameter so session 2
-  does not overwrite it). Start one timer around 0.1 s. Do not sleep here.
-- on_timer: build the prompt text for the current phase, publish it, and log the same text.
-  If ROS time says this phase's duration has elapsed, finish the phase and advance.
-- finish_phase: if the kind is hold, random, or empty, append start_ns,end_ns,label.
-  Both times come from the ROS clock (the clock you saved at phase start, and now).
-- advance: move to the next phase and store a new start time. When the list is done,
-  close the csv and cancel the timer.
+How it interacts with collection (typical three terminals)
+----------------------------------------------------------
+1. Camera launch → publishes /image_raw (and usually /image_raw/compressed).
+2. This node → publishes /session_prompt; writes labels.csv with
+   start_ns,end_ns,label using the ROS clock (same clock family as message
+   stamps, so bag replay and labels stay aligned).
+3. ros2 bag record -s mcap /image_raw/compressed /session_prompt
+   → stores frames + prompts with timestamps. Session param avoids overwrite
+   (e.g. session1 vs session2 for train/held-out).
 
-main: rclpy.init, construct the node, spin, destroy, shutdown.
-The node writes only the csv. A second terminal records the bag.
+Why labels use ROS time, not wall-clock time
+--------------------------------------------
+Bag messages carry ROS header stamps. Matching must use the same time base.
+Wall time can drift or disagree if the bag is played later.
+
+Method map
+----------
+__init__
+    Build the phase list, open labels.csv (header row), create the
+    /session_prompt publisher, start a ~10 Hz timer. Declare `session` so
+    output goes to ~/jutsu_data/<session>/. No sleeping — spin drives work.
+
+on_timer
+    Heartbeat. For the current phase: build prompt text, publish/log when it
+    changes, check elapsed ROS time vs phase duration. When time is up, call
+    finish_phase then advance. Most ticks only re-check the clock.
+
+finish_phase
+    Called once when a phase ends. If kind is hold, random, or empty, append
+    one CSV row [start_ns, end_ns, label]. Countdown/rest are prompts only
+    (no row). random/empty still get rows with label "none" so negative
+    examples are explicitly timed, not left as unlabeled gaps.
+
+advance
+    Move to the next phase and reset phase_start (and last_prompt). When the
+    list is exhausted: close the CSV, cancel the timer, log completion.
+
+main
+    rclpy.init → construct node → spin until shutdown → destroy/shutdown.
+
+Constants
+---------
+SIGNS / DURATIONS / REPS / TOPIC / LABELED_KINDS define the fixed script so
+every recording session has the same structure for fair train/test splits.
 """
 
 import csv
@@ -38,31 +69,38 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 
+SIGNS = ('tiger', 'ram', 'snake', 'boar', 'horse', 'bird')
+DURATIONS = {
+    'countdown': 3,
+    'hold': 5,
+    'rest': 2,
+    'random': 30,
+    'empty': 10,
+}
+REPS = 3
+TOPIC = '/session_prompt'
+LABELED_KINDS = ('hold', 'random', 'empty')
+
+
 class RecordSession(Node):
 
     def __init__(self):
         super().__init__('record_session')
-        self.signs = ('tiger', 'ram', 'snake', 'boar', 'horse', 'bird')
-        self.durations = {
-            'countdown': 3, 'hold': 5, 'rest': 2, 'random': 30, 'empty': 10,
-        }
-        self.reps = 3
-        topic = '/session_prompt'
-        self.publisher_ = self.create_publisher(String, topic, 10)
+        self.publisher_ = self.create_publisher(String, TOPIC, 10)
 
         self.phases = []
-        for sign in self.signs:
-            for _ in range(self.reps):
-                self.phases.append({'kind':'countdown', 'label':sign, 'seconds':self.durations['countdown']})
-                self.phases.append({'kind':'hold', 'label':sign, 'seconds':self.durations['hold']})
-                self.phases.append({'kind':'rest', 'label':sign, 'seconds':self.durations['rest']})
+        for sign in SIGNS:
+            for _ in range(REPS):
+                self.phases.append({'kind': 'countdown', 'label': sign, 'seconds': DURATIONS['countdown']})
+                self.phases.append({'kind': 'hold', 'label': sign, 'seconds': DURATIONS['hold']})
+                self.phases.append({'kind': 'rest', 'label': sign, 'seconds': DURATIONS['rest']})
+        self.phases.append({'kind': 'random', 'label': 'none', 'seconds': DURATIONS['random']})
+        self.phases.append({'kind': 'empty', 'label': 'none', 'seconds': DURATIONS['empty']})
 
-        self.phases.append({'kind': 'random', 'label': 'none', 'seconds': self.durations['random']})
-        self.phases.append({'kind': 'empty', 'label': 'none', 'seconds': self.durations['empty']})
         self.index = 0
         self.phase_start = self.get_clock().now()
+        self.last_prompt = None
 
-        # ros2 run ... --ros-args -p session:=session2
         self.declare_parameter('session', 'session1')
         session = self.get_parameter('session').value
         session_dir = Path.home() / 'jutsu_data' / session
@@ -74,55 +112,56 @@ class RecordSession(Node):
         self.timer = self.create_timer(0.1, self.on_timer)
 
     def on_timer(self):
-        # Runs about 10 times a second. One tick, one phase. No for-loop.
-        # A loop here would replay the whole session every 0.1 s.
-        #
-        # phase = self.phases[self.index]
-        # prompt = text for this kind, for example:
-        #   countdown -> "Hold TIGER in 3...2...1"
-        #   hold      -> "HOLD tiger"
-        #   rest      -> "rest"
-        #   random    -> "random motion"
-        #   empty     -> "empty frame, hands out"
-        # msg = String(); msg.data = prompt
-        # self.publisher_.publish(msg)
-        # self.get_logger().info(prompt)
-        #
-        # elapsed_ns = (self.get_clock().now() - self.phase_start).nanoseconds
-        # if elapsed_ns >= phase.seconds * 1_000_000_000:
-        #     self.finish_phase(phase)
-        #     self.advance()
-        pass
+        phase = self.phases[self.index]
+
+        if phase['kind'] == 'countdown':
+            prompt = f"Hold {phase['label']} in {phase['seconds']}...{phase['seconds']-1}...{phase['seconds']-2}"
+        elif phase['kind'] == 'hold':
+            prompt = f"HOLD {phase['label']}"
+        elif phase['kind'] == 'rest':
+            prompt = 'rest'
+        elif phase['kind'] == 'random':
+            prompt = 'random motion'
+        elif phase['kind'] == 'empty':
+            prompt = 'empty frame, hands out'
+        else:
+            raise ValueError(f"Invalid phase kind: {phase['kind']}")
+
+        if prompt != self.last_prompt:
+            self.last_prompt = prompt
+            self.get_logger().info(prompt)
+            msg = String()
+            msg.data = prompt
+            self.publisher_.publish(msg)
+
+        elapsed_ns = (self.get_clock().now() - self.phase_start).nanoseconds
+        if elapsed_ns >= phase['seconds'] * 1_000_000_000:
+            self.finish_phase(phase)
+            self.advance()
 
     def finish_phase(self, phase):
-        # Countdown and rest do not get a csv row.
-        # Hold, random, and empty do:
-        #   start_ns = the ROS time saved when this phase began
-        #   end_ns = self.get_clock().now()
-        #   write "start_ns,end_ns,label" to labels.csv
-        pass
+        if phase['kind'] not in LABELED_KINDS:
+            return
+        start_ns = self.phase_start.nanoseconds
+        end_ns = self.get_clock().now().nanoseconds
+        self.csv_writer.writerow([start_ns, end_ns, phase['label']])
 
     def advance(self):
-        # self.index += 1
-        # if self.index is past the end of self.phases:
-        #     close the csv
-        #     self.timer.cancel()
-        #     return
-        # self.phase_start = self.get_clock().now()
-        pass
+        self.index += 1
+        if self.index >= len(self.phases):
+            self.csv_file.close()
+            self.get_logger().info('Session complete')
+            self.timer.cancel()
+            return
+        self.phase_start = self.get_clock().now()
+        self.last_prompt = None
 
 
 def main(args=None):
     rclpy.init(args=args)
-
-    minimal_publisher = RecordSession()
-
-    rclpy.spin(minimal_publisher)
-
-    # Destroy the node explicitly
-    # (optional - otherwise it will be done automatically
-    # when the garbage collector destroys the node object)
-    minimal_publisher.destroy_node()
+    node = RecordSession()
+    rclpy.spin(node)
+    node.destroy_node()
     rclpy.shutdown()
 
 

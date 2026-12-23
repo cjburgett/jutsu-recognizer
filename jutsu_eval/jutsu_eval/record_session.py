@@ -69,8 +69,9 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 
-SIGNS = ('dog', 'dragon', 'rat', 'snake', 'horse')
+SIGNS = ('dog', 'fist_bump', 'prayer', 'snake', 'horse')
 DURATIONS = {
+    'first_countdown': 10,
     'countdown': 3,
     'hold': 5,
     'rest': 2,
@@ -90,8 +91,9 @@ class RecordSession(Node):
 
         self.phases = []
         for sign in SIGNS:
-            for _ in range(REPS):
-                self.phases.append({'kind': 'countdown', 'label': sign, 'seconds': DURATIONS['countdown']})
+            for rep in range(REPS):
+                countdown_s = DURATIONS['first_countdown'] if rep == 0 else DURATIONS['countdown']
+                self.phases.append({'kind': 'countdown', 'label': sign, 'seconds': countdown_s})
                 self.phases.append({'kind': 'hold', 'label': sign, 'seconds': DURATIONS['hold']})
                 self.phases.append({'kind': 'rest', 'label': sign, 'seconds': DURATIONS['rest']})
         self.phases.append({'kind': 'random', 'label': 'none', 'seconds': DURATIONS['random']})
@@ -115,7 +117,7 @@ class RecordSession(Node):
         phase = self.phases[self.index]
 
         if phase['kind'] == 'countdown':
-            prompt = f"Hold {phase['label']} in {phase['seconds']}...{phase['seconds']-1}...{phase['seconds']-2}"
+            prompt = f"Hold {phase['label']} in {phase['seconds']}s"
         elif phase['kind'] == 'hold':
             prompt = f"HOLD {phase['label']}"
         elif phase['kind'] == 'rest':

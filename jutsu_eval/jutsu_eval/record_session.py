@@ -1,4 +1,5 @@
-"""Timed sign-recording coach + automatic label writer for dataset capture.
+"""
+Timed sign-recording coach + automatic label writer for dataset capture.
 
 Why this exists
 ---------------

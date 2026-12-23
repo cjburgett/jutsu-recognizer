@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'record_session = jutsu_eval.record_session:main',
+            'extract_frames = jutsu_eval.extract_frames:main',
         ],
     },
 )

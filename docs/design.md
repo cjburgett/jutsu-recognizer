@@ -200,12 +200,12 @@ jutsu_recognizer:
     cooldown_sec: 1.0      # ignore input right after a jutsu fires
     jutsus:
       names: [fireball, shadow_clone, chidori]
-      fireball: [snake, ram, boar, horse, tiger]
-      shadow_clone: [ram, snake, tiger]
-      chidori: [bird, boar, horse]
+      fireball: [snake, fist_bump, horse]
+      shadow_clone: [prayer, snake, dog]
+      chidori: [dog, horse, fist_bump]
 ```
 
-The sequences are simplified placeholders built from 6 starter signs (tiger, ram, snake, boar, horse, bird). Swap in canon sequences once recognition is solid.
+The sequences are simplified placeholders built from 5 starter signs (dog, fist_bump, prayer, snake, horse). Swap in canon sequences once recognition is solid.
 
 ### Rules
 

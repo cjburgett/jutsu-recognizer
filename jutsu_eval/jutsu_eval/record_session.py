@@ -69,7 +69,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 
-SIGNS = ('tiger', 'ram', 'snake', 'boar', 'horse', 'bird')
+SIGNS = ('dog', 'dragon', 'rat', 'snake', 'horse')
 DURATIONS = {
     'countdown': 3,
     'hold': 5,
